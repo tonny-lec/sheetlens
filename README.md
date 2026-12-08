@@ -37,7 +37,15 @@ uv run sheetlens compile 見積管理.sheetlens
 
 # 補助: 孤立注釈・未回答質問・スキーマ違反の確認
 uv run sheetlens check 見積管理.sheetlens
+
+# 未回答質問があれば終了コード 1 を返す（CI などで利用）
+uv run sheetlens check 見積管理.sheetlens --fail-on-unanswered
 ```
+
+通常の `check` は未回答質問があっても終了コード 0 を返します。
+`--fail-on-unanswered` 指定時は、現在の質問 ID・旧 alias の解決後に未回答があれば 1、
+全回答済みまたは質問が 0 件なら 0 を返します。診断表示は同じで、ファイルは変更しません。
+どちらの場合も、読み込みやスキーマ違反などのエラーは従来どおり失敗します。
 
 ## 出力の構成
 

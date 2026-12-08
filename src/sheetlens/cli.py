@@ -146,7 +146,12 @@ def compile_cmd(project: Path) -> None:
 
 
 @app.command()
-def check(project: Path) -> None:
+def check(
+    project: Path,
+    fail_on_unanswered: bool = typer.Option(
+        False, "--fail-on-unanswered", help="未回答質問がある場合は終了コード 1 を返す。"
+    ),
+) -> None:
     """孤立注釈・未回答質問・スキーマ違反を報告する。"""
     from sheetlens.annotations.schema import AnnotationError, find_orphans, load_annotations
     from sheetlens.detectors.questions import QuestionIdentityError
@@ -199,3 +204,5 @@ def check(project: Path) -> None:
     answered = question_state.resolution.answered_ids
     unanswered = sum(1 for q in questions if q.id not in answered)
     typer.echo(f"未回答質問: {unanswered} / {len(questions)}")
+    if fail_on_unanswered and unanswered:
+        raise typer.Exit(1)

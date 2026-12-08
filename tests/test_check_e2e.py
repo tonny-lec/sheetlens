@@ -38,11 +38,19 @@ def _project_files(project):
     }
 
 
-def _check_read_only(project):
+def _check_read_only(project, *options):
     before = _project_files(project)
-    result = runner.invoke(app, ["check", str(project)])
+    result = runner.invoke(app, ["check", str(project), *options])
     assert _project_files(project) == before
     return result
+
+
+def _check_both_modes(project, *, strict_exit_code):
+    ordinary = _check_read_only(project)
+    strict = _check_read_only(project, "--fail-on-unanswered")
+    assert strict.exit_code == strict_exit_code, strict.output
+    assert strict.output == ordinary.output
+    return ordinary
 
 
 def _catalog(project):
@@ -93,6 +101,63 @@ def _replace_raw_and_catalog(project, update_raw):
     return catalog
 
 
+@pytest.mark.parametrize("answer_kind", ["none", "canonical", "legacy", "legacy-bootstrap"])
+def test_check_fail_on_unanswered_preserves_output_and_files(make_xlsx, answer_kind):
+    def build(wb):
+        wb.active.title = "入力"
+
+    src = make_xlsx(build)
+    assert runner.invoke(app, ["extract", str(src)]).exit_code == 0
+    project = src.parent / (src.stem + ".sheetlens")
+    assert len(_catalog(project).current_ids) == 1
+    if answer_kind.startswith("legacy"):
+        _make_legacy_project(project)
+    if answer_kind != "none":
+        question_id = (
+            _question_id(project, "sheet_role") if answer_kind == "canonical" else "q-001"
+        )
+        _write_answer(project, question_id)
+    if answer_kind == "legacy":
+        assert runner.invoke(app, ["compile", str(project)]).exit_code == 0
+        assert (project / "question-ids.json").exists()
+
+    unanswered = 1 if answer_kind == "none" else 0
+    result = _check_both_modes(project, strict_exit_code=unanswered)
+
+    assert result.exit_code == 0, result.output
+    assert f"未回答質問: {unanswered} / 1" in result.output
+    if answer_kind.startswith("legacy"):
+        assert "旧質問 ID を自動解決: 1 件" in result.output
+    if answer_kind == "legacy-bootstrap":
+        assert not (project / "question-ids.json").exists()
+
+
+def test_check_fail_on_unanswered_with_partial_answers(make_xlsx):
+    project = _extract(make_xlsx, with_validation=True)
+    _write_answer(project, _question_id(project, "sheet_role"))
+    total = len(_catalog(project).current_ids)
+    assert total > 1
+
+    result = _check_both_modes(project, strict_exit_code=1)
+
+    assert result.exit_code == 0, result.output
+    assert f"未回答質問: {total - 1} / {total}" in result.output
+
+
+def test_check_fail_on_unanswered_with_zero_questions(make_xlsx):
+    project = _extract(make_xlsx)
+    question_id = _question_id(project, "sheet_role")
+    _write_answer(project, question_id)
+    _replace_raw_and_catalog(project, lambda raw: setattr(raw, "sheets", []))
+
+    result = _check_both_modes(project, strict_exit_code=0)
+
+    assert result.exit_code == 0, result.output
+    assert "未回答質問: 0 / 0" in result.output
+    assert "警告（孤立注釈）" in result.output
+    assert f"警告（質問ID削除）: {question_id}" in result.output
+
+
 def test_check_resolves_current_answer_without_writes(make_xlsx):
     project = _extract(make_xlsx)
     question_id = _question_id(project, "sheet_role")
@@ -130,7 +195,7 @@ def test_check_does_not_count_contentless_answer(make_xlsx):
         encoding="utf-8",
     )
 
-    result = _check_read_only(project)
+    result = _check_both_modes(project, strict_exit_code=1)
 
     total = len(_catalog(project).current_ids)
     assert result.exit_code == 0, result.output
@@ -146,7 +211,7 @@ def test_check_detects_answer_for_another_sheet_without_writing(make_xlsx):
         encoding="utf-8",
     )
 
-    result = _check_read_only(project)
+    result = _check_both_modes(project, strict_exit_code=1)
 
     assert result.exit_code == 0, result.output
     assert "警告（質問ID対象不一致）" in result.output
@@ -168,7 +233,7 @@ def test_check_reports_changed_answer_and_current_id_without_writes(make_xlsx):
     )
     _write_answer(project, old_id)
 
-    result = _check_read_only(project)
+    result = _check_both_modes(project, strict_exit_code=1)
 
     total = len(catalog.current_ids)
     assert result.exit_code == 0, result.output
@@ -185,7 +250,7 @@ def test_check_reports_deleted_answer_without_writes(make_xlsx):
     )
     _write_answer(project, deleted_id)
 
-    result = _check_read_only(project)
+    result = _check_both_modes(project, strict_exit_code=1)
 
     total = len(catalog.current_ids)
     assert result.exit_code == 0, result.output
@@ -198,7 +263,7 @@ def test_check_reports_unresolved_answer_without_writes(make_xlsx):
     unknown_id = "q2-unknown-0000000000000000"
     _write_answer(project, unknown_id)
 
-    result = _check_read_only(project)
+    result = _check_both_modes(project, strict_exit_code=1)
 
     total = len(_catalog(project).current_ids)
     assert result.exit_code == 0, result.output
@@ -213,7 +278,7 @@ def test_check_rejects_catalog_source_mismatch_without_writes(make_xlsx):
     payload["source_sha256"] = "f" * 64
     catalog_path.write_text(json.dumps(payload), encoding="utf-8")
 
-    result = _check_read_only(project)
+    result = _check_both_modes(project, strict_exit_code=1)
 
     assert result.exit_code == 1
     assert "質問 ID エラー:" in result.output
@@ -250,7 +315,7 @@ def test_check_rejects_pre_split_input_catalog_without_silently_losing_answer(ma
     )
     _write_answer(project, old_input_id)
 
-    result = _check_read_only(project)
+    result = _check_both_modes(project, strict_exit_code=1)
 
     assert result.exit_code == 1
     assert "質問 ID エラー:" in result.output
@@ -269,7 +334,7 @@ def test_check_rejects_invalid_catalog_without_writes(make_xlsx, invalid_catalog
         payload["schema_version"] = 99
         catalog_path.write_text(json.dumps(payload), encoding="utf-8")
 
-    result = _check_read_only(project)
+    result = _check_both_modes(project, strict_exit_code=1)
 
     assert result.exit_code == 1
     assert "質問 ID エラー:" in result.output
@@ -296,7 +361,7 @@ def test_check_rejects_ambiguous_question_identity_without_writes(make_xlsx):
     ]
     raw_path.write_text(raw.model_dump_json(indent=2), encoding="utf-8")
 
-    result = _check_read_only(project)
+    result = _check_both_modes(project, strict_exit_code=1)
 
     assert result.exit_code == 1
     assert "質問 ID エラー:" in result.output
@@ -310,14 +375,14 @@ def test_check_fails_on_schema_error_without_writes(make_xlsx):
         "sheet: s\ntargets:\n  - kind: nope\n", encoding="utf-8"
     )
 
-    result = _check_read_only(project)
+    result = _check_both_modes(project, strict_exit_code=1)
 
     assert result.exit_code == 1
     assert "bad.yaml" in result.output
 
 
 def test_check_rejects_non_project(tmp_path):
-    result = runner.invoke(app, ["check", str(tmp_path)])
+    result = _check_both_modes(tmp_path, strict_exit_code=1)
     assert result.exit_code == 1
     assert "raw.json" in result.output
 
@@ -327,7 +392,7 @@ def test_check_formats_invalid_unicode_raw_as_recoverable_data_error(make_xlsx):
     raw_path = project / "structure" / "raw.json"
     raw_path.write_bytes(b"\xff\xfe")
 
-    result = runner.invoke(app, ["check", str(project)])
+    result = _check_both_modes(project, strict_exit_code=1)
 
     assert result.exit_code == 1
     assert "データエラー" in result.output

@@ -1,4 +1,5 @@
 import errno
+import re
 
 from typer.testing import CliRunner
 
@@ -13,6 +14,18 @@ def test_help_lists_three_commands():
     assert result.exit_code == 0
     for cmd in ("extract", "compile", "check"):
         assert cmd in result.output
+
+
+def test_check_help_lists_fail_on_unanswered():
+    result = runner.invoke(
+        app,
+        ["check", "--help"],
+        color=False,
+        env={"NO_COLOR": "1", "TERM": "dumb"},
+    )
+    assert result.exit_code == 0
+    clean_output = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert "--fail-on-unanswered" in clean_output
 
 
 def test_extract_formats_oserror_with_path_and_recovery(tmp_path, monkeypatch):

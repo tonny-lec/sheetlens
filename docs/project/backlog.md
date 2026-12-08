@@ -31,4 +31,5 @@
 | [SL-026](items/SL-026-compile-atomic-update.md) | P2 | proposed | M3 | compile のアトミック更新と排他制御 | SL-013 | — |
 | [SL-016](items/SL-016-golden-ci-quality.md) | P2 | done | M4 | golden test と CI 品質ゲート | — | — |
 | [SL-019](items/SL-019-process-project-backlog.md) | P2 | done | M4 | backlog 課題の自動直列処理 | — | — |
+| [SL-029](items/SL-029-check-fail-on-unanswered.md) | P2 | in_progress | M4 | check の未回答質問による失敗オプション | — | Codex |
 | [SL-017](items/SL-017-package-repository-hygiene.md) | P3 | done | M4 | パッケージとリポジトリの衛生管理 | — | — |
