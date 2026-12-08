@@ -1,5 +1,6 @@
 .superpowers/
 .worktrees/
+.audit/
 __pycache__/
 *.pyc
 .venv/

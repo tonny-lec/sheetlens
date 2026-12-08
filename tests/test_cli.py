@@ -15,6 +15,12 @@ def test_help_lists_three_commands():
         assert cmd in result.output
 
 
+def test_check_help_lists_fail_on_unanswered():
+    result = runner.invoke(app, ["check", "--help"], color=False)
+    assert result.exit_code == 0
+    assert "--fail-on-unanswered" in result.output
+
+
 def test_extract_formats_oserror_with_path_and_recovery(tmp_path, monkeypatch):
     source = tmp_path / "source.xlsx"
     source.write_bytes(b"placeholder")
